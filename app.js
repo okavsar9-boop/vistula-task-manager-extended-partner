@@ -1,39 +1,159 @@
-'use strict';
-const $ = (id) => document.getElementById(id);
-const state = {tasks: [], editingId: null, config: null};
-function showStatus(message, error = false) { $('status-message').textContent = message; $('status-message').classList.toggle('error', error); }
-function updateCounts() { $('total-count').textContent = state.tasks.length; $('pending-count').textContent = state.tasks.filter(x => !x.completed).length; $('complete-count').textContent = state.tasks.filter(x => x.completed).length; }
-function makeButton(text, cssClass, handler) {const button = document.createElement('button'); button.type='button';button.textContent=text;button.className=cssClass;button.addEventListener('click',handler);return button;}
-function renderTasks() {
- const list=$('task-list');list.replaceChildren();updateCounts();
- if(!state.tasks.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='No tasks yet. Create your first task!';list.appendChild(empty);return;}
- for(const task of state.tasks){
-  const item=document.createElement('article');item.className='task-item'+(task.completed?' done':'');item.dataset.id=String(task.id);
-  const header=document.createElement('div');header.className='task-main';
-  const title=document.createElement('h3');title.className='task-title';title.textContent=task.title;
-  const status=document.createElement('span');status.className='task-status';status.textContent=task.completed?'Completed':'In progress';header.append(title,status);
-  const description=document.createElement('p');description.className='task-description';description.textContent=task.description||'No description added.';
-  const actions=document.createElement('div');actions.className='task-actions';
-  actions.append(makeButton(task.completed?'↶ Mark incomplete':'✓ Mark complete','toggle-task',()=>toggleTask(task)),makeButton('Edit','edit-task',()=>startEdit(task)),makeButton('Delete','delete-task',()=>deleteTask(task)));
-  item.append(header,description,actions);list.append(item);
- }
+import { request, readAll } from './api.js';
+
+const taskForm = document.querySelector('#task-form');
+const categoryForm = document.querySelector('#category-form');
+const taskCategory = document.querySelector('#task-category');
+const categoryFilter = document.querySelector('#category-filter');
+const statusFilter = document.querySelector('#status-filter');
+const list = document.querySelector('#tasks');
+const message = document.querySelector('#message');
+const saveTask = document.querySelector('#save-task');
+const cancelEdit = document.querySelector('#cancel-edit');
+const editorTitle = document.querySelector('#editor-title');
+let editingId = null;
+let loadVersion = 0;
+let mutating = false;
+
+async function loadCategories() {
+  const categories = await readAll('categories', { select: '*' });
+  const selectedFilter = categoryFilter.value;
+  const selectedCategory = taskCategory.value;
+  categoryFilter.replaceChildren(new Option('All categories', ''));
+  taskCategory.replaceChildren(new Option('Choose a category', ''));
+  const categoryList = document.querySelector('#category-list');
+  categoryList.replaceChildren();
+  for (const category of categories) {
+    categoryFilter.add(new Option(category.name, category.id));
+    taskCategory.add(new Option(category.name, category.id));
+    const item = document.createElement('li');
+    item.textContent = category.name;
+    categoryList.append(item);
+  }
+  categoryFilter.value = selectedFilter;
+  taskCategory.value = selectedCategory;
 }
-function apiHeaders(){return {'apikey':state.config.supabasePublishableKey,'Content-Type':'application/json'};}
-async function request(path, options={}) {
- const url=`${state.config.supabaseUrl.replace(/\/$/,'')}/rest/v1/${state.config.tableName}${path}`;
- let response;
- try{response=await fetch(url,{...options,headers:{...apiHeaders(),...(options.headers||{})}});}catch(e){throw new Error('Cannot reach Supabase. Check your connection and project settings.');}
- if(!response.ok){let detail='';try{const body=await response.json();detail=body.message||body.error||'';}catch{}throw new Error(`Database error (${response.status})${detail?': '+detail:''}`);}
- if(response.status===204)return null;const body=await response.text();return body?JSON.parse(body):null;
+
+async function loadTasks() {
+  const version = ++loadVersion;
+  const params = { select: '*,categories(name)' };
+  if (categoryFilter.value) params.category_id = 'eq.' + categoryFilter.value;
+  if (statusFilter.value) params.completed = 'eq.' + statusFilter.value;
+  message.textContent = 'Loading tasks…';
+  list.replaceChildren();
+  try {
+    const tasks = await readAll('tasks', params);
+    if (version !== loadVersion) return;
+    const completed = tasks.filter(task => task.completed).length;
+    document.querySelector('#total-count').textContent = tasks.length;
+    document.querySelector('#pending-count').textContent = tasks.length - completed;
+    document.querySelector('#complete-count').textContent = completed;
+    for (const task of tasks.reverse()) renderTask(task);
+    message.textContent = tasks.length ? '' : 'No tasks match these filters.';
+  } catch (error) {
+    if (version === loadVersion) message.textContent = error.message;
+  }
 }
-async function loadTasks(){try{showStatus('Loading tasks...');const result=await request('?select=*&order=id.desc');state.tasks=result||[];renderTasks();showStatus('');}catch(e){showStatus(e.message,true);}}
-function resetForm() {state.editingId=null;$('task-form').reset();$('form-heading').textContent='Create a task';$('task-submit').innerHTML='Add Task <span aria-hidden="true">→</span>';$('cancel-edit').classList.add('hidden');}
-function startEdit(task){state.editingId=task.id;$('task-title').value=task.title;$('task-description').value=task.description||'';$('form-heading').textContent='Edit task';$('task-submit').textContent='Save Changes';$('cancel-edit').classList.remove('hidden');$('task-title').focus();window.scrollTo({top:0,behavior:'smooth'});}
-async function saveTask(event){event.preventDefault();const title=$('task-title').value.trim();const description=$('task-description').value.trim();if(!title){showStatus('Please enter a task title.',true);return;}
- const submit=$('task-submit');submit.disabled=true;
- try{if(state.editingId!==null){await request(`?id=eq.${encodeURIComponent(state.editingId)}`,{method:'PATCH',body:JSON.stringify({title,description})});}else{await request('',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({title,description,completed:false})});}resetForm();await loadTasks();showStatus('Task saved successfully.');}catch(e){showStatus(e.message,true);}finally{submit.disabled=false;}}
-async function toggleTask(task){try{await request(`?id=eq.${encodeURIComponent(task.id)}`,{method:'PATCH',body:JSON.stringify({completed:!task.completed})});await loadTasks();showStatus('Task status updated.');}catch(e){showStatus(e.message,true);}}
-async function deleteTask(task){if(!confirm(`Delete "${task.title}"?`))return;try{await request(`?id=eq.${encodeURIComponent(task.id)}`,{method:'DELETE'});if(state.editingId===task.id)resetForm();await loadTasks();showStatus('Task deleted.');}catch(e){showStatus(e.message,true);}}
-async function init(){ $('task-form').addEventListener('submit',saveTask);$('cancel-edit').addEventListener('click',resetForm);$('refresh-tasks').addEventListener('click',loadTasks);
- try{const res=await fetch('config.json',{cache:'no-store'});if(!res.ok)throw new Error('Could not load config.json');const config=await res.json();if(!config.supabaseUrl||!config.supabasePublishableKey||config.tableName!=='tasks'||config.supabaseUrl.includes('YOUR_PROJECT')||config.supabasePublishableKey.includes('YOUR_'))throw new Error('Supabase is not configured yet. Add your project URL and publishable key to config.json.');state.config=config;await loadTasks();}catch(e){showStatus(e.message,true);$('task-list').innerHTML='<div class="empty">Connect Supabase to get started.</div>';}}
-init();
+
+function renderTask(task) {
+  const item = document.querySelector('#task-template').content.firstElementChild.cloneNode(true);
+  item.classList.toggle('done', task.completed);
+  item.querySelector('h3').textContent = task.title;
+  item.querySelector('.meta').textContent =
+    task.categories.name + ' · ' + (task.completed ? 'Completed' : 'Incomplete');
+  item.querySelector('.description').textContent = task.description || '';
+  const toggle = item.querySelector('[data-action="toggle"]');
+  toggle.textContent = task.completed ? 'Mark incomplete' : 'Mark completed';
+  toggle.onclick = () => mutate(() => request('tasks', { id: 'eq.' + task.id }, 'PATCH', {
+    completed: !task.completed
+  }));
+  item.querySelector('[data-action="edit"]').onclick = () => {
+    editingId = task.id;
+    editorTitle.textContent = 'Edit task';
+    saveTask.textContent = 'Save changes';
+    cancelEdit.hidden = false;
+    taskForm.elements.title.value = task.title;
+    taskForm.elements.description.value = task.description || '';
+    taskCategory.value = task.category_id;
+    taskForm.elements.title.focus();
+  };
+  item.querySelector('[data-action="delete"]').onclick = () => {
+    if (confirm('Delete this task?')) mutate(async () => {
+      await request('tasks', { id: 'eq.' + task.id }, 'DELETE');
+      if (editingId === task.id) resetEditor();
+    });
+  };
+  list.append(item);
+}
+
+function resetEditor() {
+  taskForm.reset();
+  editingId = null;
+  editorTitle.textContent = 'New task';
+  saveTask.textContent = 'Add task';
+  cancelEdit.hidden = true;
+}
+
+async function mutate(action) {
+  if (mutating) return;
+  mutating = true;
+  const controls = [...document.querySelectorAll('button:not(:disabled), input, textarea, select')];
+  controls.forEach(control => { control.disabled = true; });
+  try {
+    await action();
+    await loadTasks();
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    mutating = false;
+  }
+}
+
+taskForm.onsubmit = event => {
+  event.preventDefault();
+  const title = taskForm.elements.title.value.trim();
+  if (!title) {
+    message.textContent = 'Enter a task title.';
+    return;
+  }
+  const task = {
+    title,
+    description: taskForm.elements.description.value.trim() || null,
+    category_id: taskCategory.value
+  };
+  mutate(async () => {
+    if (editingId === null) await request('tasks', {}, 'POST', task);
+    else await request('tasks', { id: 'eq.' + editingId }, 'PATCH', task);
+    resetEditor();
+  });
+};
+
+categoryForm.onsubmit = event => {
+  event.preventDefault();
+  const name = categoryForm.elements.name.value.trim();
+  if (!name) {
+    message.textContent = 'Enter a category name.';
+    return;
+  }
+  mutate(async () => {
+    await request('categories', {}, 'POST', { name });
+    categoryForm.reset();
+    await loadCategories();
+  });
+};
+
+cancelEdit.onclick = resetEditor;
+categoryFilter.onchange = loadTasks;
+statusFilter.onchange = loadTasks;
+
+try {
+  await loadCategories();
+  saveTask.disabled = false;
+  const refresh = document.querySelector('#refresh-tasks');
+  refresh.disabled = false;
+  refresh.onclick = loadTasks;
+  categoryForm.querySelector('button').disabled = false;
+  await loadTasks();
+} catch (error) {
+  message.textContent = error.message;
+}

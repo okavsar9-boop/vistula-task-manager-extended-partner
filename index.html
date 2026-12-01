@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Task Manager | Harun Burkut</title>
   <link rel="stylesheet" href="style.css">
-  <script src="app.js" defer></script>
+  <script src="app.js" type="module"></script>
 </head>
 <body>
   <main class="layout">
@@ -14,17 +14,38 @@
       <div class="student"><span>Created by</span><strong>Harun Burkut</strong><span>Student ID: <b id="student-id">64613</b></span></div>
     </header>
     <section class="stats" aria-label="Task summary">
-      <div class="stat"><span>Total tasks</span><strong id="total-count">0</strong></div>
-      <div class="stat"><span>In progress</span><strong id="pending-count">0</strong></div>
-      <div class="stat"><span>Completed</span><strong id="complete-count">0</strong></div>
+      <div class="stat"><span>Shown tasks</span><strong id="total-count">0</strong></div>
+      <div class="stat"><span>Shown incomplete</span><strong id="pending-count">0</strong></div>
+      <div class="stat"><span>Shown completed</span><strong id="complete-count">0</strong></div>
     </section>
     <div class="columns">
-      <section class="panel form-panel"><div class="section-top"><div><span class="eyebrow">TASK DETAILS</span><h2 id="form-heading">Create a task</h2></div><span class="form-symbol">＋</span></div>
-        <form id="task-form"><label for="task-title">Task title <em>*</em></label><input id="task-title" name="title" maxlength="160" required placeholder="e.g. Complete JavaScript assignment"><label for="task-description">Description</label><textarea id="task-description" name="description" rows="5" placeholder="Add details about your task..."></textarea><button id="task-submit" class="primary" type="submit">Add Task <span aria-hidden="true">→</span></button><button id="cancel-edit" class="secondary hidden" type="button">Cancel editing</button></form>
+      <section class="panel form-panel"><div class="section-top"><div><span class="eyebrow">TASK DETAILS</span><h2 id="editor-title">Create a task</h2></div><span class="form-symbol">＋</span></div>
+        <form id="task-form"><label for="task-title">Task title <em>*</em></label><input id="task-title" name="title" maxlength="160" required placeholder="e.g. Complete JavaScript assignment"><label for="task-description">Description</label><textarea id="task-description" name="description" rows="5" placeholder="Add details about your task..."></textarea><label for="task-category">Category</label><select id="task-category" name="category_id" required></select><button disabled id="save-task" class="primary" type="submit">Add Task <span aria-hidden="true">→</span></button><button id="cancel-edit" class="secondary" hidden type="button">Cancel editing</button></form>
+        <h2 class="category-heading">Categories</h2>
+        <ul id="category-list"></ul>
+        <form id="category-form">
+          <label for="new-category">New category</label>
+          <input id="new-category" name="name" maxlength="100" required>
+          <button class="primary" type="submit" disabled>Add category</button>
+        </form>
       </section>
-      <section class="panel tasks-panel"><div class="section-top"><div><span class="eyebrow">YOUR WORKSPACE</span><h2>My tasks</h2></div><button class="refresh" id="refresh-tasks" type="button" title="Refresh tasks">↻ Refresh</button></div><div id="status-message" role="status" aria-live="polite"></div><div id="task-list" aria-live="polite"><div class="empty">Loading tasks...</div></div></section>
+      <section class="panel tasks-panel"><div class="section-top"><div><span class="eyebrow">YOUR WORKSPACE</span><h2>My tasks</h2></div><button class="refresh" id="refresh-tasks" type="button" disabled title="Refresh tasks">↻ Refresh</button></div><div class="filters">
+        <label>Category <select id="category-filter"><option value="">All categories</option></select></label>
+        <label>Status <select id="status-filter"><option value="">All statuses</option><option value="false">Incomplete</option><option value="true">Completed</option></select></label>
+      </div><div id="message" role="status" aria-live="polite"></div><div id="tasks" aria-live="polite"><div class="empty">Loading tasks...</div></div></section>
     </div>
-    <footer><span>© 2026 Harun Burkut · Student ID 64613</span><a href="contribution.html" id="contribution-link">Team Contribution <span aria-hidden="true">↗</span></a></footer>
+    <footer><span>© 2026 Harun Burkut · Student ID 64613</span><a href="contribution.html" id="contribution-link">Team Contribution <span aria-hidden="true">↗</span></a> <a href="statistics.html">Statistics ↗</a></footer>
+    <template id="task-template">
+      <article class="task-item">
+        <div class="task-main"><h3 class="task-title"></h3><span class="task-status meta"></span></div>
+        <p class="task-description description"></p>
+        <div class="task-actions">
+          <button class="toggle-task" type="button" data-action="toggle"></button>
+          <button class="edit-task" type="button" data-action="edit">Edit</button>
+          <button class="delete-task" type="button" data-action="delete">Delete</button>
+        </div>
+      </article>
+    </template>
   </main>
 </body>
 </html>
